@@ -27,6 +27,8 @@
 
 </div>
 
+**Live demo:** [piku020505.github.io/OutfitStyleAdvisor](https://piku020505.github.io/OutfitStyleAdvisor/) runs the colour analysis and style rules in your browser. The full FastAPI + React app is below.
+
 > [!NOTE]
 > **Deterministic & Lightweight Architecture**: This application runs a **100% deterministic classical computer vision and heuristic fashion rule pipeline** (OpenCV edge density/aspect ratio heuristics, Scikit-Learn K-Means color clustering, and a handcrafted fashion rule engine). It requires **no external LLM API keys** (e.g. Anthropic/Claude) and **no heavy PyTorch/Transformers dependencies**, ensuring sub-10ms response times, zero API costs, and full offline execution capability.
 
