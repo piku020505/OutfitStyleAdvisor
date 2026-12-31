@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outfit Style Advisor: colour analysis in your browser</title>
+<meta name="description" content="Upload an outfit photo. K-means finds its dominant colours, a rule engine reads the garment, and you get styling notes. No AI model, no upload to a server.">
+<meta name="author" content="Pravin Kumar Mahato">
+<style>
+  :root{--ink:#111;--mute:#6b6b6b;--line:#e6e2dc;--bg:#faf8f5;--acc:#b8562f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .serif{font-family:"Didot","Bodoni MT","Playfair Display",Georgia,serif}
+  header{border-bottom:1px solid var(--ink);padding:26px 0 14px;text-align:center}
+  .mast{font-size:52px;letter-spacing:.02em;line-height:1;margin:0}
+  .sub{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--mute);margin-top:8px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+  .intro{max-width:720px;margin:26px auto 8px;text-align:center;color:#333}
+  .layout{display:grid;grid-template-columns:1fr 1.1fr;gap:34px;margin-top:26px}
+  @media (max-width:880px){.layout{grid-template-columns:1fr}}
+  .drop{border:1px dashed #b9b2a8;background:#fff;aspect-ratio:6/7;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;cursor:pointer}
+  .drop img,.drop canvas{max-width:100%;max-height:100%;display:block}
+  .drop .empty{text-align:center;color:var(--mute);padding:20px}
+  .drop .empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+  .samples{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .samples button{border:1px solid var(--line);background:#fff;padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;display:flex;gap:6px;align-items:center}
+  .samples i{width:12px;height:12px;display:inline-block;border-radius:50%}
+  .note{font-size:12px;color:var(--mute);margin-top:10px}
+  .kicker{font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--acc)}
+  h2{font-size:34px;line-height:1.15;margin:6px 0 10px;font-weight:400}
+  .swatches{display:flex;height:84px;margin:16px 0 6px;border:1px solid var(--line)}
+  .swatches div{position:relative}
+  .sw-labels{display:grid;gap:6px;margin-top:10px}
+  .sw-labels div{display:flex;align-items:center;gap:10px;font-size:14px;border-bottom:1px solid var(--line);padding-bottom:6px}
+  .sw-labels i{width:22px;height:22px;border:1px solid #0002;display:inline-block}
+  .sw-labels span:last-child{margin-left:auto;color:var(--mute);font-variant-numeric:tabular-nums}
+  .feat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+  .feat div{border-top:2px solid var(--ink);padding-top:6px}
+  .feat small{display:block;color:var(--mute);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+  .feat b{font-size:17px;font-weight:600}
+  .feat em{display:block;font-style:normal;color:var(--mute);font-size:12px}
+  ul{padding-left:18px;margin:8px 0}
+  .looks{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:30px}
+  @media (max-width:880px){.looks{grid-template-columns:1fr 1fr}}
+  .look{background:#fff;border:1px solid var(--line);padding:12px}
+  .look .pal{display:flex;height:26px;margin-bottom:8px}
+  .look .pal i{flex:1}
+  .look b{display:block;font-size:14px}
+  .look p{font-size:13px;color:#444;margin:6px 0}
+  .look small{color:var(--acc);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .how{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin:46px 0 20px;border-top:1px solid var(--ink);padding-top:20px}
+  @media (max-width:880px){.how{grid-template-columns:1fr}}
+  .how h3{font-size:20px;font-weight:400;margin:0 0 6px}
+  .how p{font-size:14px;color:#444;margin:0}
+  footer{text-align:center;color:var(--mute);font-size:13px;padding:20px 0 40px;border-top:1px solid var(--line);margin-top:20px}
+  a{color:var(--acc)}
+  .busy{opacity:.5}
+</style>
+</head>
+<body>
+<header>
+  <h1 class="mast serif">Outfit Style Advisor</h1>
+  <div class="sub">Classical computer vision · no AI model · nothing leaves your device</div>
+</header>
+<div class="wrap">
+  <p class="intro">Drop in a photo of an outfit. K-means clustering finds the dominant colours and names them, a set of hand-written rules reads the garment shape and pattern, and a rule engine writes the styling notes. It's a browser port of the FastAPI and React app in the repo.</p>
+
+  <div class="layout">
+    <div>
+      <label class="drop" id="drop" for="file">
+        <div class="empty" id="empty"><b class="serif">Drop a photo here</b>or click to choose one. Or try a sample below.</div>
+      </label>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="samples" id="samples"></div>
+      <p class="note">The photo is read by JavaScript on this page and never uploaded anywhere.</p>
+    </div>
+    <div id="report">
+      <div class="kicker">The reading</div>
+      <h2 class="serif" id="headline">Waiting for an outfit</h2>
+      <p id="analysis" style="color:#444">Pick a sample or upload a photo to see its palette.</p>
+      <div class="swatches" id="sw"></div>
+      <div class="sw-labels" id="swl"></div>
+      <div class="feat" id="feat"></div>
+      <div id="tips"></div>
+    </div>
+  </div>
+
+  <div class="looks" id="looks"></div>
+
+  <div class="how">
+    <div><h3 class="serif">Dominant colours</h3><p>The image is shrunk to 160 × 160 and centre-cropped to cut background, then pixels are clustered with k-means (k = 4, k-means++ start, 4 restarts, best inertia kept). Each centre is matched to the nearest of 26 fashion colour names by RGB distance.</p></div>
+    <div><h3 class="serif">Garment and pattern</h3><p>Hand-written rules on three features: height-to-width ratio, edge density from a 3 × 3 edge filter, and colour spread across pixels. They are rough guesses from shape and texture, not a trained classifier, so treat the garment label loosely.</p></div>
+    <div><h3 class="serif">The full app</h3><p>FastAPI backend with OpenCV and scikit-learn, React and Tailwind frontend, JWT login with saved history, Docker and CI. <a href="https://github.com/piku020505/OutfitStyleAdvisor">Code on GitHub</a>.</p></div>
+  </div>
+</div>
+<footer>Built by Pravin Kumar Mahato · <a href="https://github.com/piku020505/OutfitStyleAdvisor">Source on GitHub</a></footer>
+
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id);};
+var PALETTE={"black":[10,10,10],"charcoal":[54,54,58],"white":[250,250,250],"ivory":[240,234,214],"grey":[140,140,140],"navy":[23,35,71],"denim blue":[67,100,145],"sky blue":[135,191,224],"teal":[25,115,115],"forest green":[34,87,55],"olive":[101,105,60],"sage green":[150,168,141],"burgundy":[105,22,38],"red":[196,30,40],"coral":[232,122,105],"blush pink":[232,187,190],"hot pink":[222,60,130],"purple":[98,62,138],"lavender":[190,175,219],"mustard":[207,163,44],"yellow":[240,210,60],"orange":[222,118,43],"tan":[196,164,122],"camel":[168,124,78],"brown":[94,62,41],"beige":[222,202,173]};
+var SAMPLES=[
+  {id:'streetwear-denim',name:'Urban Denim & Hoodie',bg:'#1e293b',p:'#3b82f6',s:'#64748b',a:'#f97316'},
+  {id:'navy-blazer',name:'Tailored Navy Blazer',bg:'#0f172a',p:'#1e3a8a',s:'#d97706',a:'#f8fafc'},
+  {id:'floral-dress',name:'Summer Floral Dress',bg:'#fdf2f8',p:'#ec4899',s:'#10b981',a:'#f59e0b'},
+  {id:'monochrome',name:'Monochrome Athleisure',bg:'#18181b',p:'#27272a',s:'#52525b',a:'#e4e4e7'},
+  {id:'leather',name:'Vintage Biker Leather',bg:'#271c19',p:'#451a03',s:'#78350f',a:'#fbbf24'},
+  {id:'linen',name:'Linen Beach Resort',bg:'#fefce8',p:'#fef08a',s:'#06b6d4',a:'#e0e7ff'}];
+// same drawing as frontend/src/utils/sampleGenerator.js
+function drawSample(o){
+  var c=document.createElement('canvas'); c.width=600; c.height=700; var x=c.getContext('2d');
+  var g=x.createLinearGradient(0,0,600,700); g.addColorStop(0,o.bg); g.addColorStop(1,'#0f172a'); x.fillStyle=g; x.fillRect(0,0,600,700);
+  x.fillStyle=o.p; x.beginPath(); [[180,180],[420,180],[470,420],[390,440],[380,240],[220,240],[210,440],[130,420]].forEach(function(p,i){ i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]); }); x.closePath(); x.fill();
+  x.fillStyle=o.a; x.beginPath(); x.moveTo(250,180); x.lineTo(350,180); x.lineTo(340,360); x.lineTo(260,360); x.closePath(); x.fill();
+  x.fillStyle=o.s; x.fillRect(220,380,75,260); x.fillRect(305,380,75,260);
+  x.strokeStyle='rgba(255,255,255,0.15)'; x.lineWidth=4; for(var i=200;i<440;i+=30){ x.beginPath(); x.moveTo(180,i); x.lineTo(420,i); x.stroke(); }
+  var v=x.createRadialGradient(300,350,200,300,350,450); v.addColorStop(0,'transparent'); v.addColorStop(1,'rgba(0,0,0,0.4)'); x.fillStyle=v; x.fillRect(0,0,600,700);
+  return c;
+}
+$('samples').innerHTML=SAMPLES.map(function(s,i){ return '<button data-i="'+i+'"><i style="background:'+s.p+'"></i>'+s.name+'</button>'; }).join('');
+Array.prototype.forEach.call($('samples').querySelectorAll('button'),function(b){ b.onclick=function(){ analyse(drawSample(SAMPLES[+b.dataset.i])); }; });
+$('file').onchange=function(e){ var f=e.target.files[0]; if(!f) return; var img=new Image(); img.onload=function(){ analyse(img); URL.revokeObjectURL(img.src); }; img.src=URL.createObjectURL(f); };
+var drop=$('drop'); ['dragover','dragenter'].forEach(function(t){ drop.addEventListener(t,function(e){ e.preventDefault(); }); });
+drop.addEventListener('drop',function(e){ e.preventDefault(); var f=e.dataTransfer.files[0]; if(!f||!/^image\//.test(f.type)) return; var img=new Image(); img.onload=function(){ analyse(img); }; img.src=URL.createObjectURL(f); });
+
+function pixelsOf(src,w,h,crop){ var c=document.createElement('canvas'); c.width=w; c.height=h; var x=c.getContext('2d'); x.drawImage(src,0,0,w,h);
+  var d=x.getImageData(crop?Math.floor(w*.12):0,crop?Math.floor(h*.08):0,crop?Math.floor(w*.88)-Math.floor(w*.12):w,crop?Math.floor(h*.95)-Math.floor(h*.08):h); return d; }
+function rng(s){ return function(){ s|=0; s=s+0x6D2B79F5|0; var t=Math.imul(s^s>>>15,1|s); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function kmeans(px,k,restarts){
+  var n=px.length/3, best=null, R=rng(42);
+  for(var r=0;r<restarts;r++){
+    // k-means++ seeding
+    var C=[], first=Math.floor(R()*n); C.push([px[first*3],px[first*3+1],px[first*3+2]]);
+    var dist=new Float64Array(n);
+    while(C.length<k){ var sum=0; for(var i=0;i<n;i++){ var m=1e18; C.forEach(function(c){ var a=px[i*3]-c[0],b=px[i*3+1]-c[1],e=px[i*3+2]-c[2], dd=a*a+b*b+e*e; if(dd<m) m=dd; }); dist[i]=m; sum+=m; }
+      if(sum===0) break; var t=R()*sum, j=0; for(;j<n;j++){ t-=dist[j]; if(t<=0) break; } j=Math.min(j,n-1); C.push([px[j*3],px[j*3+1],px[j*3+2]]); }
+    var kk=C.length, lab=new Int32Array(n), inertia=0;
+    for(var it=0;it<60;it++){
+      var S=[],cnt=new Array(kk).fill(0); for(var q=0;q<kk;q++) S.push([0,0,0]); inertia=0; var moved=0;
+      for(var i2=0;i2<n;i2++){ var bi=0,bd=1e18; for(var c2=0;c2<kk;c2++){ var a2=px[i2*3]-C[c2][0],b2=px[i2*3+1]-C[c2][1],e2=px[i2*3+2]-C[c2][2],d2=a2*a2+b2*b2+e2*e2; if(d2<bd){bd=d2;bi=c2;} } if(lab[i2]!==bi) moved++; lab[i2]=bi; inertia+=bd; cnt[bi]++; S[bi][0]+=px[i2*3]; S[bi][1]+=px[i2*3+1]; S[bi][2]+=px[i2*3+2]; }
+      for(var c3=0;c3<kk;c3++) if(cnt[c3]) C[c3]=[S[c3][0]/cnt[c3],S[c3][1]/cnt[c3],S[c3][2]/cnt[c3]];
+      if(it>0&&moved===0) break;
+    }
+    if(!best||inertia<best.inertia){ var counts=new Array(kk).fill(0); for(var z=0;z<n;z++) counts[lab[z]]++; best={C:C,counts:counts,inertia:inertia}; }
+  }
+  return best;
+}
+function nearest(rgb){ var bn='unknown',bd=1e18; Object.keys(PALETTE).forEach(function(k){ var r=PALETTE[k],d=Math.pow(rgb[0]-r[0],2)+Math.pow(rgb[1]-r[1],2)+Math.pow(rgb[2]-r[2],2); if(d<bd){bd=d;bn=k;} }); return bn; }
+function hex(rgb){ return '#'+rgb.map(function(v){ v=Math.max(0,Math.min(255,Math.round(v))); return (v<16?'0':'')+v.toString(16); }).join(''); }
+function features(src,W,H){
+  var g=pixelsOf(src,128,128,false).data, gray=new Float64Array(128*128);
+  for(var i=0;i<128*128;i++) gray[i]=0.299*g[i*4]+0.587*g[i*4+1]+0.114*g[i*4+2];
+  var es=0; for(var y=0;y<128;y++) for(var x=0;x<128;x++){ var s=8*gray[y*128+x]; for(var dy=-1;dy<=1;dy++) for(var dx=-1;dx<=1;dx++){ if(!dx&&!dy) continue; var yy=Math.min(127,Math.max(0,y+dy)), xx=Math.min(127,Math.max(0,x+dx)); s-=gray[yy*128+xx]; } es+=Math.max(0,Math.min(255,s)); }
+  var edge=es/(128*128)/255;
+  var mean=0; for(var j=0;j<128*128;j++) mean+=g[j*4]+g[j*4+1]+g[j*4+2]; mean/=128*128*3;
+  var v=0; for(var k=0;k<128*128;k++) for(var ch=0;ch<3;ch++) v+=Math.pow(g[k*4+ch]-mean,2); var std=Math.sqrt(v/(128*128*3));
+  return {aspect:H/Math.max(W,1), edge:edge, std:std};
+}
+function classify(f){
+  var garment, pattern, style;
+  if(f.aspect>1.45) garment=f.std>38?'dress':'coat';
+  else if(f.aspect>1.15) garment=f.edge>0.16?'jacket':'shirt';
+  else if(f.aspect>0.9) garment=f.std<30?'sweater':'t-shirt';
+  else garment=f.aspect<0.75?'trousers':'hoodie';
+  pattern=f.edge>0.22?'graphic print':f.edge>0.16?'striped':f.edge>0.11?'textured / knit':'solid color';
+  if(f.edge>0.18) style='streetwear'; else if(f.std<32&&f.aspect>1.1) style='formal / business'; else if(f.std>45) style='resort wear'; else style='casual';
+  return {garment:garment,pattern:pattern,style:style};
+}
+function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+function report(cl,colors){
+  var names=colors.map(function(c){return c.name;}), list=names.slice(0,3).join(', '), primary=names[0];
+  $('headline').textContent='A '+cap(cl.style)+' '+cap(cl.garment)+' Look in '+cap(primary);
+  $('analysis').textContent='This '+cl.garment+' reads as a '+cl.pattern+' piece leaning '+cl.style+'. Built around '+list+', it works as a base for layering and simple colour pairing.';
+  $('tips').innerHTML='<div class="kicker" style="margin-top:6px">Wear it with</div><ul>'+
+    '<li>Neutral-toned shoes, so the '+cl.garment+' stays the focus.</li><li>One textured layer (wool blazer or washed denim) to lift the '+cl.style+' look.</li><li>Small metal or leather accessories that pick up the '+primary+' tones.</li></ul>'+
+    '<div class="kicker" style="margin-top:12px">Colour note</div><p style="margin:6px 0">Shades like '+list+' sit best next to plain neutrals such as cream, charcoal or navy.</p>';
+  var looks=[
+    ['Evening upgrade','Take the '+cl.style+' '+cl.garment+' out at night with structured satin or leather outerwear and a metal accent.',['#1A1A1F','#B8562F','#D4AF37'],'Polished night out'],
+    ['Urban layers','Turn the '+cl.garment+' into street casual with an oversized denim layer and white leather sneakers.',['#2C3E50','#ECF0F1','#8E44AD'],'Relaxed streetwear'],
+    ['Monochrome pivot','Keep the palette to '+list+' with clean cuts and accessories in the same tones.',['#FFFFFF','#111111','#7F8C8D'],'Minimal'],
+    ['Warm resort','Add light linen trousers or a woven tote for an easy holiday look.',['#F4E1D2','#D5A6BD','#C39BD3'],'Resort']];
+  $('looks').innerHTML=looks.map(function(l){ return '<div class="look"><div class="pal">'+l[2].map(function(c){return '<i style="background:'+c+'"></i>';}).join('')+'</div><small>'+l[3]+'</small><b class="serif" style="font-size:18px;font-weight:400">'+l[0]+'</b><p>'+l[1]+'</p></div>'; }).join('');
+}
+function analyse(src){
+  var W=src.naturalWidth||src.width, H=src.naturalHeight||src.height;
+  var shown=document.createElement('canvas'), sc=Math.min(1,900/Math.max(W,H)); shown.width=Math.round(W*sc); shown.height=Math.round(H*sc); shown.getContext('2d').drawImage(src,0,0,shown.width,shown.height);
+  drop.innerHTML=''; drop.appendChild(shown);
+  var d=pixelsOf(src,160,160,true).data, px=new Float64Array(d.length/4*3); for(var i=0,j=0;i<d.length;i+=4){ px[j++]=d[i]; px[j++]=d[i+1]; px[j++]=d[i+2]; }
+  var km=kmeans(px,4,4), tot=km.counts.reduce(function(a,b){return a+b;},0);
+  var colors=km.C.map(function(c,i){ return {rgb:c,count:km.counts[i]}; }).sort(function(a,b){return b.count-a.count;}).map(function(c){ return {name:nearest(c.rgb),hex:hex(c.rgb),w:c.count/tot}; });
+  $('sw').innerHTML=colors.map(function(c){ return '<div style="flex:'+c.w+';background:'+c.hex+'"></div>'; }).join('');
+  $('swl').innerHTML=colors.map(function(c){ return '<div><i style="background:'+c.hex+'"></i><span>'+cap(c.name)+'</span><span style="color:#999;font-size:12px">'+c.hex+'</span><span>'+Math.round(c.w*100)+'%</span></div>'; }).join('');
+  var f=features(src,W,H), cl=classify(f);
+  $('feat').innerHTML='<div><small>Garment (rule guess)</small><b>'+cap(cl.garment)+'</b><em>height/width '+f.aspect.toFixed(2)+'</em></div><div><small>Pattern</small><b>'+cap(cl.pattern)+'</b><em>edge density '+f.edge.toFixed(3)+'</em></div><div><small>Style</small><b>'+cap(cl.style)+'</b><em>colour spread '+f.std.toFixed(1)+'</em></div>';
+  report(cl,colors);
+}
+})();
+</script>
+</body>
+</html>
